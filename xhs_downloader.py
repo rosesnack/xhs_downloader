@@ -10,7 +10,6 @@
        每个文件夹里的 meta.json 记录作者、正文等信息和下载完成标志，
        再次运行时已完成的笔记会直接跳过，没下完的会接着下载缺少的文件。
 
-可选：如果遇到“需要登录”而拿不到数据，把浏览器里 xiaohongshu.com 的 Cookie 粘贴到 cookie.txt。
 只依赖 Python 标准库。
 
 整体流程：
@@ -20,7 +19,6 @@
 """
 
 import gzip
-import http.cookiejar
 import json
 import re
 import sys
@@ -36,7 +34,6 @@ from pathlib import Path
 BASE_DIR = Path(__file__).resolve().parent
 INPUT_FILE = BASE_DIR / "input.txt"
 OUTPUT_DIR = BASE_DIR / "output"
-COOKIE_FILE = BASE_DIR / "cookie.txt"
 META_NAME = "meta.json"
 
 UA_MOBILE = (
@@ -114,17 +111,10 @@ def get_token(url: str) -> str:
 
 # ================================================================ 网络
 
-_opener = urllib.request.build_opener(urllib.request.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+_opener = urllib.request.build_opener()
 
 
-def load_cookie() -> str:
-    if not COOKIE_FILE.exists():
-        return ""
-    # 从浏览器复制时可能带换行，请求头里不能有换行
-    return " ".join(COOKIE_FILE.read_text(encoding="utf-8").split())
-
-
-def http_get(url: str, ua: str = UA_DESKTOP, referer: str = "", cookie: str = "",
+def http_get(url: str, ua: str = UA_DESKTOP, referer: str = "",
              retries: int = 3, timeout: int = 20) -> tuple[str, int, bytes]:
     """GET 一个地址，返回 (最终地址, 状态码, 内容)。失败自动重试。"""
     headers = {
@@ -135,8 +125,6 @@ def http_get(url: str, ua: str = UA_DESKTOP, referer: str = "", cookie: str = ""
     }
     if referer:
         headers["Referer"] = referer
-    if cookie:
-        headers["Cookie"] = cookie
     last_err = None
     for i in range(retries):
         try:
@@ -252,7 +240,6 @@ def fetch_note(note_id: str, full_url: str) -> dict:
     """打开笔记页面，返回笔记数据。先试手机版（不用登录），再试电脑版。"""
     token = get_token(full_url)
     query = urllib.parse.urlencode({"xsec_token": token, "xsec_source": "app_share"}) if token else ""
-    cookie = load_cookie()
     attempts = [
         (f"https://www.xiaohongshu.com/discovery/item/{note_id}?{query}", UA_MOBILE),
         (f"https://www.xiaohongshu.com/explore/{note_id}?{query}", UA_DESKTOP),
@@ -260,17 +247,17 @@ def fetch_note(note_id: str, full_url: str) -> dict:
     last = ""
     for url, ua in attempts:
         try:
-            final, _, data = http_get(url, ua=ua, cookie=cookie)
+            final, _, data = http_get(url, ua=ua)
             if "/login" in final or "/404" in final:
                 last = f"被重定向到 {final.split('?')[0]}"
                 continue
             note = find_note(parse_initial_state(data.decode("utf-8", "ignore")), note_id)
             if note and (note.get("imageList") or note.get("video")):
                 return note
-            last = "页面里没有图片或视频数据（可能需要登录）"
+            last = "页面里没有图片或视频数据"
         except Exception as e:  # noqa: BLE001
             last = str(e)
-    raise RuntimeError(last + "；可尝试在 cookie.txt 中填入登录后的 Cookie")
+    raise RuntimeError(last)
 
 
 # ================================================================ 图片
