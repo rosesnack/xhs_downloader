@@ -1,0 +1,11 @@
+# 下载结果
+output/
+
+# 登录凭证，不能提交
+cookie.txt
+
+# Python 缓存 / 下载中途的临时文件
+__pycache__/
+*.pyc
+*.part
+*.tmp
